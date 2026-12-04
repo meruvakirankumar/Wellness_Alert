@@ -75,12 +75,26 @@ static class Tests
         foreach (string character in new[] { "Girl", "Boy" })
         {
             var window = new ReminderWindow(new Preferences { Character = character }, ReminderKind.Water | ReminderKind.Walk);
+            Check(window.Left == SystemParameters.WorkArea.Left && window.Width == SystemParameters.WorkArea.Width,
+                character + " overlay is positioned in the centred band before Show()");
             window.Show();
             window.UpdateLayout();
             Check(window.IsVisible && window.Topmost && !window.ShowActivated, character + " overlay is non-activating and topmost");
             Check(window.Left >= SystemParameters.WorkArea.Left && window.Top >= SystemParameters.WorkArea.Top &&
                   window.Left + window.ActualWidth <= SystemParameters.WorkArea.Right &&
                   window.Top + window.ActualHeight <= SystemParameters.WorkArea.Bottom, character + " overlay fits work area");
+            if (SystemParameters.ClientAreaAnimation)
+            {
+                int w = Math.Min(500, (int)window.ActualWidth), h = (int)window.ActualHeight;
+                var initial = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+                initial.Render((Visual)window.Content);
+                byte[] pixels = new byte[w * h * 4];
+                initial.CopyPixels(pixels, w * 4, 0);
+                bool anyVisible = false;
+                for (int i = 3; i < pixels.Length; i += 4)
+                    if (pixels[i] > 0) { anyVisible = true; break; }
+                Check(!anyVisible, character + " overlay has no left-edge flash before entering");
+            }
             var button = Find<Button>(window, _ => true);
             Check(button.ActualHeight > 0 && button.IsVisible, "Dismiss button is rendered");
             int snapshot = Array.IndexOf(args, "--snapshot");

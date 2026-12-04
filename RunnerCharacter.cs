@@ -72,6 +72,8 @@ internal sealed class RunnerCharacter
     private double poleBobY;
 
     public Canvas FlagHost { get; } = new Canvas();
+    public double FrontFootX { get; private set; }
+    public double BackFootX { get; private set; }
 
     public RunnerCharacter(Canvas host, bool girl, Color shirtLight, Color shirtMid, Color shirtDark, Color shirtDeep)
     {
@@ -197,6 +199,13 @@ internal sealed class RunnerCharacter
         }, PoleCenterX - 4.75, 14.5);
     }
 
+    // Starts the character already mid-stride offscreen so they enter cleanly running.
+    public void StartRunning()
+    {
+        runBlend = 1;
+        ApplyPose(0, gaitPhase, 1, 1);
+    }
+
     public void Update(double dt, double deltaDesignX, double speedRatio, bool activeRun)
     {
         idleClock += dt;
@@ -256,6 +265,8 @@ internal sealed class RunnerCharacter
         // Forward kinematics of both feet to keep the stance sole flush on the red track.
         var nearExt = FootExtents(nt, nk, na);
         var farExt = FootExtents(ft, fk, fa);
+        FrontFootX = Math.Max(nearExt.maxX, farExt.maxX);
+        BackFootX = Math.Min(nearExt.minX, farExt.minX);
         double lowestFootY = Math.Max(nearExt.maxY, farExt.maxY);
 
         // Brief light athletic flight phase right after each toe-off (~3.6/8 and ~7.6/8).
@@ -371,7 +382,7 @@ internal sealed class RunnerCharacter
         return new Point(HipX + localX * c - localY * s, HipY + pelvisY + localX * s + localY * c);
     }
 
-    private static (double maxY, double midX) FootExtents(double thighDeg, double kneeDeg, double ankleDeg)
+    private static (double maxY, double midX, double minX, double maxX) FootExtents(double thighDeg, double kneeDeg, double ankleDeg)
     {
         double t = thighDeg * (Math.PI / 180);
         double k = (thighDeg + kneeDeg) * (Math.PI / 180);
@@ -384,12 +395,14 @@ internal sealed class RunnerCharacter
         double ankleY = kneeY + ShinLength * Math.Cos(k);
 
         double cf = Math.Cos(f), sf = Math.Sin(f);
-        // Check heel, midfoot, and ball of the running shoe for accurate ground contact.
+        // Check heel, midfoot, and ball of the running shoe for accurate ground contact and track alignment.
         double y1 = ankleY + (-5.5) * sf + 7.6 * cf;
         double y2 = ankleY + 4.0 * sf + 7.6 * cf;
         double y3 = ankleY + 12.8 * sf + 7.4 * cf;
+        double heelX = ankleX + (-6.8) * cf - 7.2 * sf;
+        double toeX = ankleX + 16.8 * cf - 6.2 * sf;
         double midX = ankleX + 4.0 * cf - 7.6 * sf;
-        return (Math.Max(y1, Math.Max(y2, y3)), midX);
+        return (Math.Max(y1, Math.Max(y2, y3)), midX, Math.Min(heelX, toeX), Math.Max(heelX, toeX));
     }
 
     // Periodic Catmull-Rom spline through 8 evenly spaced gait keyframes for smooth C1 motion.

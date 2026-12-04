@@ -23,7 +23,7 @@ public sealed class ReminderWindow : Window
     private readonly Canvas track = new Canvas { IsHitTestVisible = false };
     private readonly RectangleGeometry trackClip = new RectangleGeometry();
     private readonly System.Diagnostics.Stopwatch leaveClock = new System.Diagnostics.Stopwatch();
-    private double factor = 1, trailAtLeave, lastTravelX, smoothedSpeed;
+    private double factor = 1, startX, restX, maxTrackRight, minTrackLeft, trailAtLeave, lastTravelX, smoothedSpeed;
     private const int StripCount = 48;
     private static readonly Brush FoldShadow = Frozen(Brushes.Black), FoldLight = Frozen(Brushes.White);
     private readonly TranslateTransform[] stripMoves = new TranslateTransform[StripCount];
@@ -38,8 +38,7 @@ public sealed class ReminderWindow : Window
     {
         Kind = kind;
         Title = "Wellness Flag reminder";
-        Width = DesignWidth;
-        Height = DesignHeight;
+        WindowStartupLocation = WindowStartupLocation.Manual;
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         AllowsTransparency = true;
@@ -66,6 +65,9 @@ public sealed class ReminderWindow : Window
         character = new RunnerCharacter(runner, girl, light, mid, dark, deep);
         AddFlag(character.FlagHost, kind, new SolidColorBrush(dark), preferences.FlagName);
         character.AddPole();
+
+        // Position the full-width transparent band and place the runner offscreen BEFORE Show() so frame 0 never flashes.
+        ConfigureStage();
 
         Loaded += (_, _) => Arrive();
         hideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(preferences.DisplaySeconds - (animate ? ExitSeconds : 0)) };
@@ -160,8 +162,8 @@ public sealed class ReminderWindow : Window
         words.Children.Add(dismiss);
     }
 
-    // The window is a transparent band across the middle of the work area; transparent pixels stay click-through.
-    private void Arrive()
+    // Configures the centred transparent band and initial offscreen state before the window becomes visible.
+    private void ConfigureStage()
     {
         Rect area = SystemParameters.WorkArea;
         factor = Math.Min(1, Math.Min((area.Width - 24) / DesignWidth, (area.Height - 24) / (DesignHeight + 10)));
@@ -173,22 +175,36 @@ public sealed class ReminderWindow : Window
         root.Width = Width;
         root.Height = Height;
         travel.Y = 12;
-        BuildTrack();
         // Centre the visible group (scaled flag through cap brim), not the full design canvas.
         double groupLeft = 7 + FlagWidth * (1 - FlagScale), groupRight = 430;
-        double rest = Width / 2 - (groupLeft + groupRight) / 2 * factor;
-        if (!animate) { travel.X = rest; UpdateTrack(); return; }
-        double start = -DesignWidth * factor;
-        lastTravelX = start;
-        smoothedSpeed = RunSpeed * factor;
-        var runIn = new DoubleAnimation(start, rest, TimeSpan.FromSeconds(Math.Clamp((rest - start) / RunSpeed, 4, 16)))
+        restX = Width / 2 - (groupLeft + groupRight) / 2 * factor;
+        startX = -(DesignWidth + 10) * factor;
+        BuildTrack();
+        if (animate)
+        {
+            character.StartRunning();
+            travel.X = startX;
+            lastTravelX = startX;
+            smoothedSpeed = RunSpeed * factor;
+            trackClip.Rect = new Rect(0, 0, 0, Height);
+        }
+        else
+        {
+            travel.X = restX;
+            UpdateTrack();
+        }
+    }
+
+    private void Arrive()
+    {
+        if (!animate) return;
+        var runIn = new DoubleAnimation(startX, restX, TimeSpan.FromSeconds(Math.Clamp((restX - startX) / RunSpeed, 4, 16)))
         {
             DecelerationRatio = 0.2
         };
         runIn.Completed += (_, _) => { if (!leaving) SetRunning(false); };
         SetRunning(true);
         travel.BeginAnimation(TranslateTransform.XProperty, runIn);
-        UpdateTrack();
         CompositionTarget.Rendering += Wave;
         Closed += (_, _) => CompositionTarget.Rendering -= Wave;
     }
@@ -206,19 +222,19 @@ public sealed class ReminderWindow : Window
         track.Clip = trackClip;
     }
 
-    // The track is laid down up to the runner's feet on the way in and wiped away behind them on the way out.
+    // The track is laid down directly beneath the runner's advancing front shoe and wiped cleanly behind their back shoe.
     private void UpdateTrack()
     {
         double x = travel.X;
-        double right = Math.Clamp(x + 452 * factor, 0, Width);
-        double left = 0;
+        double footRight = Math.Clamp(x + (character.FrontFootX + 4) * factor, 0, Width);
+        maxTrackRight = Math.Max(maxTrackRight, footRight);
         if (leaving)
         {
-            double back = x + 350 * factor;
+            double back = x + (character.BackFootX - 6) * factor;
             double progress = Math.Min(1, leaveClock.Elapsed.TotalSeconds / (ExitSeconds * 0.6));
-            left = Math.Clamp(back - trailAtLeave * (1 - progress), 0, Width);
+            minTrackLeft = Math.Max(minTrackLeft, Math.Clamp(back - trailAtLeave * (1 - progress), 0, Width));
         }
-        trackClip.Rect = new Rect(left, 0, Math.Max(0, right - left), Height);
+        trackClip.Rect = new Rect(minTrackLeft, 0, Math.Max(0, maxTrackRight - minTrackLeft), Height);
     }
 
     private void Leave()
@@ -226,7 +242,7 @@ public sealed class ReminderWindow : Window
         hideTimer.Stop();
         if (!animate || leaving) { Close(); return; }
         leaving = true;
-        trailAtLeave = travel.X + 350 * factor;
+        trailAtLeave = Math.Max(0, travel.X + (character.BackFootX - 6) * factor);
         leaveClock.Restart();
         SetRunning(true);
         var runOut = new DoubleAnimation(Width + 20, TimeSpan.FromSeconds(ExitSeconds)) { AccelerationRatio = 0.4 };
@@ -241,13 +257,12 @@ public sealed class ReminderWindow : Window
         waveSpeedTarget = active ? 8.5 : 4.4;
     }
 
-    // Drives the travelling flag wave, track clip, and speed-coupled character biomechanics in lockstep.
+    // Drives the travelling flag wave, speed-coupled character biomechanics, and track clip in lockstep.
     private void Wave(object? sender, EventArgs e)
     {
         var now = ((RenderingEventArgs)e).RenderingTime;
         double dt = lastFrame == TimeSpan.Zero ? 0 : Math.Min(0.05, (now - lastFrame).TotalSeconds);
         lastFrame = now;
-        UpdateTrack();
 
         double currentX = travel.X;
         double dx = currentX - lastTravelX;
@@ -260,6 +275,7 @@ public sealed class ReminderWindow : Window
         }
         double speedRatio = factor > 0 ? smoothedSpeed / (RunSpeed * factor) : 0;
         character.Update(dt, factor > 0 ? Math.Max(0, dx / factor) : 0, speedRatio, running);
+        UpdateTrack();
 
         double blend = 1 - Math.Exp(-dt * 2.5);
         waveAmplitude += (waveTarget - waveAmplitude) * blend;
