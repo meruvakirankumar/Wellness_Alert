@@ -58,3 +58,6 @@ nunit-*.xml
 
 # Published output
 dist/
+installer/staging/
+installer/staging-iscc/
+installer/output/

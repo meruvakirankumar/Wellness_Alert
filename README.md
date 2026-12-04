@@ -2,9 +2,16 @@
 
 A lightweight Windows tray app with an original vector trail explorer (boy with a cap or girl with a headband, both carrying a small backpack) holding a long reminder flag. No network connection, accounts, or external image assets required.
 
+## Install
+
+Download **`WellnessFlag-Setup.exe`** from the [GitHub Releases](https://github.com/meruvakirankumar/Wellness_Alert/releases) page and run it.
+
+- **Self-contained for Windows 10/11 (64-bit):** bundles the .NET 11 Desktop Runtime, so nothing else needs to be installed.
+- **No administrator prompt required:** installs per-user into `%LOCALAPPDATA%\Programs\WellnessFlag`, creates a Start Menu shortcut (and optional Desktop shortcut), and registers a clean uninstaller in Windows **Installed Apps** that stops the tray app and removes the startup entry.
+
 ## Run
 
-Open `dist\WellnessFlag.exe` after publishing. Requires Windows and the .NET 11 Desktop Runtime. On this computer the runtime is already installed.
+Launch **Wellness Flag** from the Start Menu (or open `dist\WellnessFlag.exe` after publishing locally).
 
 - Water reminders: every **60 minutes** by default.
 - Walk and gentle stretch reminders: every **90 minutes** by default.
@@ -26,6 +33,14 @@ dotnet publish .\WellnessFlag.csproj -c Release -o .\dist
 dotnet run --project .\Tests\WellnessFlag.Tests.csproj -c Release
 dotnet run --project .\Tests\WellnessFlag.Tests.csproj -c Release -- --ui
 ```
+
+To build the self-contained Windows installer (`installer\output\WellnessFlag-Setup.exe`):
+
+```powershell
+.\installer\build-installer.ps1
+```
+
+If Inno Setup 6 is not installed locally, the script automatically restores the portable `Tools.InnoSetup` compiler via NuGet.
 
 The focused checks cover exact due times, repeat intervals, simultaneous reminders, sleep recovery, resume, custom settings, JSON round-tripping, and invalid preferences.
 The optional `--ui` check briefly opens test windows and verifies settings callbacks, both character overlays, dismissal, screen placement, and a real 30-second auto-hide.
